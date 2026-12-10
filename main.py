@@ -1,3 +1,19 @@
+"""Donut Duel entry: write the locked Classic Glazed Yeast Donuts recipe.
+
+Contract: the program writes ENTRY_TEXT (UTF-8, 1-1000 characters, no
+trailing newline) to the resolved output path.
+
+Output-path resolution order:
+  1. MAKEFUN_OUTPUT_DIR (if set and non-blank): <dir>/entry.txt
+  2. OUTPUT_PATH (if set and non-blank): used verbatim
+  3. argv[1] / argv[2] (skipping the script's own path): a directory
+     yields <dir>/entry.txt, otherwise the path itself
+  4. default: /output/entry.txt
+
+Safety: the program never overwrites its own source file, never writes
+into an existing directory, and verifies the written bytes after writing.
+"""
+
 import os
 import sys
 
@@ -15,11 +31,11 @@ Glaze: 200 g icing sugar, 60 ml milk, 1 tsp vanilla extract, pinch of salt.
 
 
 def resolve_output_path():
-    makefun_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
+    makefun_dir = (os.environ.get("MAKEFUN_OUTPUT_DIR") or "").strip()
     if makefun_dir:
         return os.path.join(makefun_dir, "entry.txt")
 
-    output_path = os.environ.get("OUTPUT_PATH")
+    output_path = (os.environ.get("OUTPUT_PATH") or "").strip()
     if output_path:
         return output_path
 
@@ -48,14 +64,23 @@ def main():
     if not ENTRY_TEXT:
         raise ValueError("entry text is empty")
     path = resolve_output_path()
-    # Guard: never overwrite this program's own source file.
-    if os.path.abspath(path) == os.path.abspath(__file__):
+    # Guard: never overwrite this program's own source file, even when the
+    # output path reaches it through a symlink.
+    if os.path.realpath(path) == os.path.realpath(__file__):
         raise ValueError("output path must not be the program itself")
+    # Guard: the output path must be a file, not an existing directory.
+    if os.path.isdir(path):
+        raise ValueError("output path is an existing directory")
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(ENTRY_TEXT)
+    # Verify: the bytes on disk must match the entry text exactly.
+    with open(path, "rb") as f:
+        written = f.read()
+    if written != ENTRY_TEXT.encode("utf-8"):
+        raise ValueError("written bytes do not match the entry text")
 
 
 if __name__ == "__main__":
